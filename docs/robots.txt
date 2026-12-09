@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://shekh-muhsen.github.io/word-predictor/sitemap.xml

@@ -19,7 +19,8 @@ Type a few letters, then press <kbd>Tab</kbd> to take the top word, <kbd>Ctrl</k
 - **Learns from you** (optional): words you pick often move up the list. It can also learn new words you type a lot, such as names or jargon.
 - **Your own word list**: words you add are always suggested first.
 - **Runs in the system tray**: it starts with Windows if you want it to, and you pause or resume it anywhere with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd>.
-- **Private by design**: no network access at all, never active in password boxes, and you can exclude apps such as your password manager.
+- **Private by design**: what you type never leaves your PC, it is never active in password boxes, and you can exclude apps such as your password manager.
+- **Update notifications**: once a day it asks GitHub whether a newer version is out and, if so, shows a notification with a link to the download (turn it off on the General tab, or use *Check for updates* in the tray menu).
 - **Looks native**: Windows 11 rounded corners, light and dark themes, and a horizontal or vertical layout, shown above or below the cursor.
 - **বাংলা: type Banglish, get Bangla**: switch with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd>, type *ami tomake bhalobashi*, and pick from Bangla words found **by sound** in a 400,000-word dictionary (*valo*, *bhalo* and *bhaalo* all find ভালো). Conjuncts join on their own (*bondhu* → বন্ধু, *shikkha* → শিক্ষা). Output is **Unicode** or **SutonnyMJ (Bijoy ANSI)**, switched with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd>.
 
@@ -79,7 +80,7 @@ Keys like <kbd>Tab</kbd> are only captured **while the list is showing**. The re
 
 | Tab | What you can change |
 |---|---|
-| General | On/off, dictionary (US / UK / Both), number of suggestions (1–9), letters typed before it shows, accept key, Ctrl+number picking, add a space after the word, **start with Windows**, start minimised to the tray |
+| General | On/off, dictionary (US / UK / Both), number of suggestions (1–9), letters typed before it shows, accept key, Ctrl+number picking, add a space after the word, **start with Windows**, start minimised to the tray, update notifications |
 | Appearance | Horizontal or vertical, above or below the cursor, theme (Windows / light / dark), font size, opacity, key hints |
 | My words | Your own words, learning on/off, forget everything learned |
 | Privacy | Hide in password boxes, UI Automation on/off, apps to never run in |
@@ -121,7 +122,7 @@ To rebuild it, run `powershell -File tools\fetch_sources.ps1` (downloads the fiv
 
 ## Privacy
 
-- What you type is only examined in memory, to find the current word. It is **never written to disk, logged or sent anywhere**. The app makes **no network connections**.
+- What you type is only examined in memory, to find the current word. It is **never written to disk, logged or sent anywhere**. The only network request is the optional daily **update check**: an HTTPS request to `api.github.com` for the latest version number. Nothing you type, and no settings or word counts, are ever sent.
 - With learning on, only **word counts** are saved (`%APPDATA%\WordPredictor\learned.json`), never sentences. Counts are only kept for words that are already in the dictionary. Learning new words is off by default. *My words → Forget everything learned* deletes the file.
 - It never shows suggestions in password boxes, and it is turned off by default in KeePass, KeePassXC, 1Password, Bitwarden and Remote Desktop.
 

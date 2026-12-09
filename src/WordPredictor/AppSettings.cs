@@ -25,6 +25,10 @@ public sealed class AppSettings
     public bool AddSpaceAfterWord { get; set; } = true;
     public bool StartWithWindows { get; set; } = true;
     public bool StartMinimized { get; set; } = true;
+    // Tell the user when a new version is out on GitHub (the app's only network request).
+    public bool CheckForUpdates { get; set; } = true;
+    public DateTime LastUpdateCheck { get; set; }
+    public string? SkippedVersion { get; set; }
 
     public PopupLayout Layout { get; set; } = PopupLayout.Horizontal;
     public PopupPosition Position { get; set; } = PopupPosition.Above;

@@ -167,33 +167,17 @@ public sealed class BanglaEngine
         var scored = new List<(double Score, int Index, string? Word, bool Exact)>();
         if (key.Length > 0)
         {
-            int lo = 0, hi = _freq.Length;
-            while (lo < hi)
+            Scan(key, keyText, literal, 0, 60000, scored);
+            // Nothing common matches the whole sound: the user may have spelled a complex word a
+            // little differently (an extra "a", "hm" for হ্ম…). Try looser keys, ranked a bit lower.
+            if (!scored.Exists(x => x.Exact && (x.Index < 0 || _freq[x.Index] >= 100)))
             {
-                int mid = (lo + hi) >>> 1;
-                if (Key(mid).SequenceCompareTo(key) < 0) lo = mid + 1; else hi = mid;
-            }
-            // Short keys match thousands of words; cap the scan.
-            int budget = 60000;
-            for (int i = lo; i < _freq.Length && budget-- > 0 && Key(i).StartsWith(key); i++)
-            {
-                int klen = _keyStart[i + 1] - _keyStart[i];
-                bool exact = klen == key.Length;
-                double s = Score(_freq[i], UsageOf(Word(i)));
-                s += exact ? 2.5 : -0.12 * (klen - key.Length);
-                if (Word(i).SequenceEqual(literal)) s += 1; // a small nudge: rare typos can equal the literal spelling
-                scored.Add((s, i, null, exact));
-            }
-
-            (string Key, string Word, long Frequency)[] extra;
-            lock (_lock) extra = _extra;
-            foreach (var e in extra)
-            {
-                if (!e.Key.StartsWith(keyText, StringComparison.Ordinal)) continue;
-                bool exact = e.Key.Length == keyText.Length;
-                double s = Score(e.Frequency, UsageOf(e.Word));
-                s += exact ? 2.5 : -0.12 * (e.Key.Length - keyText.Length);
-                scored.Add((s, -1, e.Word, exact));
+                foreach (var loose in BanglaPhonetic.LooseKeys(keyText))
+                {
+                    var found = new List<(double Score, int Index, string? Word, bool Exact)>();
+                    Scan(Encoding.ASCII.GetBytes(loose), loose, literal, 1.0, 3000, found);
+                    scored.AddRange(found.Where(x => x.Exact));
+                }
             }
         }
 
@@ -213,6 +197,39 @@ public sealed class BanglaEngine
             if (result.Count > max) result.RemoveAt(result.Count - 1);
         }
         return result;
+    }
+
+    // Scores every word whose key starts with key; penalty is subtracted from each score.
+    private void Scan(byte[] key, string keyText, string literal, double penalty, int budget,
+        List<(double Score, int Index, string? Word, bool Exact)> scored)
+    {
+        int lo = 0, hi = _freq.Length;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) >>> 1;
+            if (Key(mid).SequenceCompareTo(key) < 0) lo = mid + 1; else hi = mid;
+        }
+        // Short keys match thousands of words; cap the scan.
+        for (int i = lo; i < _freq.Length && budget-- > 0 && Key(i).StartsWith(key); i++)
+        {
+            int klen = _keyStart[i + 1] - _keyStart[i];
+            bool exact = klen == key.Length;
+            double s = Score(_freq[i], UsageOf(Word(i))) - penalty;
+            s += exact ? 2.5 : -0.12 * (klen - key.Length);
+            if (Word(i).SequenceEqual(literal)) s += 1; // a small nudge: rare typos can equal the literal spelling
+            scored.Add((s, i, null, exact));
+        }
+
+        (string Key, string Word, long Frequency)[] extra;
+        lock (_lock) extra = _extra;
+        foreach (var e in extra)
+        {
+            if (!e.Key.StartsWith(keyText, StringComparison.Ordinal)) continue;
+            bool exact = e.Key.Length == keyText.Length;
+            double s = Score(e.Frequency, UsageOf(e.Word)) - penalty;
+            s += exact ? 2.5 : -0.12 * (e.Key.Length - keyText.Length);
+            scored.Add((s, -1, e.Word, exact));
+        }
     }
 
     private int UsageOf(ReadOnlySpan<char> word)

@@ -242,11 +242,69 @@ public static class BanglaPhonetic
             // ক্ষ and জ্ঞ are usually typed as one sound (kh / gy).
             if (ch == 'ক' && i + 2 < s.Length && s[i + 1] == '্' && s[i + 2] == 'ষ') { sb.Append('k'); i += 2; continue; }
             if (ch == 'জ' && i + 2 < s.Length && s[i + 1] == '্' && s[i + 2] == 'ঞ') { sb.Append('g'); i += 2; continue; }
-            // য-ফলা and ব-ফলা are glides: dropped like y/w.
-            if (ch == '্' && i + 1 < s.Length && s[i + 1] is 'য' or 'ব') { i++; continue; }
+            // হ্ম and হ্ন are said (and typed) as mh / nh: ব্রাহ্মণ "bramhon", চিহ্ন "chinho".
+            if (ch == 'হ' && i + 2 < s.Length && s[i + 1] == '্' && s[i + 2] is 'ম' or 'ন')
+            {
+                sb.Append(BanglaKey(s[i + 2])).Append('h');
+                i += 2;
+                continue;
+            }
+            // য-ফলা and ব-ফলা are glides: dropped like y/w. After a reph (র্য, র্ব) the letter is
+            // a full sound, as in পর্যন্ত "porjonto" and পূর্ব "purbo".
+            if (ch == '্' && i + 1 < s.Length && s[i + 1] is 'য' or 'ব' && !IsReph(s, i - 1)) { i++; continue; }
             sb.Append(BanglaKey(ch));
         }
         return Collapse(sb);
+    }
+
+    // র at index i is a reph if a hasant follows and it isn't itself the end of a conjunct.
+    private static bool IsReph(string s, int i) =>
+        i >= 0 && s[i] == 'র' && i + 1 < s.Length && s[i + 1] == '্' && (i == 0 || s[i - 1] != '্');
+
+    /// <summary>
+    /// Looser variants of a roman key, tried when the key itself finds no whole-word match:
+    /// an extra "a" typed for the inherent vowel (mohattwo → মহত্ত্ব, swapno → স্বপ্ন), "hm"/"hn"
+    /// typed in spelling order (brahmon → ব্রাহ্মণ), and "n" before k/g for ং (sankhya → সংখ্যা).
+    /// </summary>
+    public static IEnumerable<string> LooseKeys(string key)
+    {
+        var bases = new HashSet<string>(StringComparer.Ordinal) { key };
+        var swapped = new StringBuilder(key);
+        for (int i = 0; i + 1 < swapped.Length; i++)
+            if (swapped[i] == 'h' && swapped[i + 1] is 'm' or 'n') { (swapped[i], swapped[i + 1]) = (swapped[i + 1], 'h'); i++; }
+        bases.Add(swapped.ToString());
+        foreach (var b in bases.ToArray())
+        {
+            var sb = new StringBuilder(b.Length + 2);
+            for (int i = 0; i < b.Length; i++)
+            {
+                sb.Append(b[i]);
+                if (b[i] == 'n' && (i == 0 || b[i - 1] != 'n') && i + 1 < b.Length && b[i + 1] is 'k' or 'g') sb.Append('g');
+            }
+            bases.Add(sb.ToString().Replace("ngg", "ng"));
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal) { key };
+        foreach (var b in bases)
+        {
+            if (seen.Add(b)) yield return b;
+            // Drop each non-initial "a" on its own, then all of them.
+            var positions = new List<int>();
+            for (int i = 1; i < b.Length; i++) if (b[i] == 'a') positions.Add(i);
+            if (positions.Count > 4) positions.RemoveRange(4, positions.Count - 4);
+            foreach (var p in positions)
+            {
+                var v = Collapse(new StringBuilder(b.Remove(p, 1)));
+                if (v.Length > 0 && seen.Add(v)) yield return v;
+            }
+            if (positions.Count > 1)
+            {
+                var all = new StringBuilder(b[0].ToString());
+                for (int i = 1; i < b.Length; i++) if (b[i] != 'a') all.Append(b[i]);
+                var v = Collapse(all);
+                if (seen.Add(v)) yield return v;
+            }
+        }
     }
 
     private static string BanglaKey(char c) => c switch

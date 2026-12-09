@@ -50,6 +50,22 @@ public class BanglaTests
     [InlineData("gyan", "জ্ঞান")]
     [InlineData("rashtro", "রাষ্ট্র")]
     [InlineData("bhalo", "ভালো")]
+    // complex words: reph + য/ব, extra "a" for the inherent vowel, হ্ম/হ্ন by sound, n for ং
+    [InlineData("porjonto", "পর্যন্ত")]
+    [InlineData("karjo", "কার্য")]
+    [InlineData("purbo", "পূর্ব")]
+    [InlineData("soundorjo", "সৌন্দর্য")]
+    [InlineData("mohattwo", "মহত্ত্ব")]
+    [InlineData("swapno", "স্বপ্ন")]
+    [InlineData("byabostha", "ব্যবস্থা")]
+    [InlineData("sangskriti", "সংস্কৃতি")]
+    [InlineData("brahmon", "ব্রাহ্মণ")]
+    [InlineData("brammhon", "ব্রাহ্মণ")]
+    [InlineData("chinho", "চিহ্ন")]
+    [InlineData("chihno", "চিহ্ন")]
+    [InlineData("sankhya", "সংখ্যা")]
+    [InlineData("swasthyo", "স্বাস্থ্য")]
+    [InlineData("ujjol", "উজ্জ্বল")]
     public void Suggestions_include_the_word(string roman, string expected) =>
         Assert.Contains(BijoyConverter.NormalizeNukta(expected), Engine.Value.Suggest(roman, 9));
 
@@ -78,6 +94,10 @@ public class BanglaTests
     [InlineData("শিক্ষা", "wk¶v")]
     [InlineData("স্কুল", "¯‹yj")]
     [InlineData("আমি ভালো আছি।", "Avwg fv‡jv AvwQ|")]
+    [InlineData("জ্যোৎস্না", "†R¨vrøv")] // ৎ + স্ন, not ৎস + ন
+    [InlineData("উৎসব", "Drme")]
+    [InlineData("মন্ত্রী", "gš¿x")]
+    [InlineData("স্বাস্থ্য", "¯^v¯’¨")]
     public void Converts_to_bijoy(string unicode, string bijoy) =>
         Assert.Equal(bijoy, BijoyConverter.Convert(BijoyConverter.NormalizeNukta(unicode)));
 }

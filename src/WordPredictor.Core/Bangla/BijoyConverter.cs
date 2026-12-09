@@ -105,6 +105,8 @@ public static class BijoyConverter
             bool matched = false;
             for (int len = Math.Min(MaxKey, s.Length - i); len > 0; len--)
             {
+                // ৎস / ৎল must not take a consonant that starts a conjunct: জ্যোৎস্না needs স্ন.
+                if (len == 2 && s[i] == 'ৎ' && i + 2 < s.Length && s[i + 2] == Hasant) continue;
                 if (Map.TryGetValue(s.Substring(i, len), out var b))
                 {
                     sb.Append(b);

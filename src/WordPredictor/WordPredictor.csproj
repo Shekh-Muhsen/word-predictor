@@ -10,7 +10,7 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyName>WordPredictor</AssemblyName>
     <Product>Word Predictor</Product>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Description>Word suggestions beside your text cursor, in any Windows app. English and Bangla (Banglish phonetic, Unicode or SutonnyMJ).</Description>
     <Copyright>MIT License</Copyright>
     <!-- A tray app: keep the heap small rather than optimise for throughput. -->

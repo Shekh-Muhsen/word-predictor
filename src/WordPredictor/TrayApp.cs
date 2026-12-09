@@ -29,6 +29,10 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ToolStripMenuItem _enabledItem;
     private readonly ToolStripMenuItem[] _regionItems;
     private readonly ToolStripMenuItem _englishItem, _banglaItem, _unicodeItem, _sutonnyItem;
+    private readonly ToolStripMenuItem _updateItem, _skipUpdateItem;
+    private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 30_000 };
+    private UpdateChecker.Release? _update;
+    private bool _updateBalloon; // the balloon on screen announces an update (clicking it opens the download)
 
     public TrayApp(bool startMinimized)
     {
@@ -72,16 +76,28 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add(new ToolStripMenuItem("English dictionary", null, _regionItems));
         menu.Items.Add("Settings…", null, (_, _) => ShowSettings(0));
         menu.Items.Add("How it works", null, (_, _) => ShowSettings(5));
+        menu.Items.Add("Check for updates", null, async (_, _) => await CheckForUpdate(manual: true));
+        _updateItem = new ToolStripMenuItem("", null, (_, _) => { if (_update != null) UpdateChecker.OpenPage(_update.Url); })
+            { Visible = false, Font = new Font(menu.Font, FontStyle.Bold) };
+        _skipUpdateItem = new ToolStripMenuItem("Skip this version", null, (_, _) => SkipUpdate()) { Visible = false };
+        menu.Items.Add(_updateItem);
+        menu.Items.Add(_skipUpdateItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
 
         _tray = new NotifyIcon { Icon = _icon, ContextMenuStrip = menu, Visible = true };
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowSettings(0); };
+        _tray.BalloonTipClicked += (_, _) => { if (_updateBalloon && _update != null) UpdateChecker.OpenPage(_update.Url); _updateBalloon = false; };
+        _tray.BalloonTipClosed += (_, _) => _updateBalloon = false;
         RefreshUi();
+
+        // First check 30 s after start-up, then every few hours (it only asks GitHub once a day).
+        _updateTimer.Tick += async (_, _) => { _updateTimer.Interval = 3 * 60 * 60 * 1000; await CheckForUpdate(manual: false); };
+        _updateTimer.Start();
 
         if (firstRun)
         {
-            _tray.ShowBalloonTip(5000, "Word Predictor is running",
+            ShowTip(5000, "Word Predictor is running",
                 "Type anywhere: suggestions appear by your cursor. Tab accepts, Ctrl+1–9 picks. " +
                 "Ctrl+Alt+B switches English ⇄ বাংলা (type Banglish). Ctrl+Alt+U switches Unicode ⇄ SutonnyMJ.",
                 ToolTipIcon.Info);
@@ -240,6 +256,9 @@ internal sealed class TrayApp : ApplicationContext
     {
         _predictor.FlushPending();
         bool hotkeysChanged = s.LanguageHotkey != _settings.LanguageHotkey || s.EncodingHotkey != _settings.EncodingHotkey;
+        // The settings window edits a copy; the update check's own bookkeeping may be newer.
+        s.LastUpdateCheck = _settings.LastUpdateCheck;
+        s.SkippedVersion = _settings.SkippedVersion;
         _settings = s;
         _settings.Save();
         Startup.Apply(s.StartWithWindows);
@@ -256,7 +275,7 @@ internal sealed class TrayApp : ApplicationContext
         var s = _settings.Clone();
         s.Enabled = on;
         ApplySettings(s);
-        if (showTip) _tray.ShowBalloonTip(1500, "Word Predictor", on ? "Suggestions on" : "Paused", ToolTipIcon.None);
+        if (showTip) ShowTip(1500, "Word Predictor", on ? "Suggestions on" : "Paused", ToolTipIcon.None);
     }
 
     private void SetTypingMode(TypingMode mode, bool showHint)
@@ -277,10 +296,55 @@ internal sealed class TrayApp : ApplicationContext
         if (showHint) _predictor.ShowHint(ModeName());
         if (e == BanglaEncoding.SutonnyMJ && !FontFamily.Families.Any(f => f.Name.Equals(s.BanglaAnsiFont, StringComparison.OrdinalIgnoreCase)))
         {
-            _tray.ShowBalloonTip(6000, $"{s.BanglaAnsiFont} font is not installed",
+            ShowTip(6000, $"{s.BanglaAnsiFont} font is not installed",
                 $"SutonnyMJ output only reads correctly in the {s.BanglaAnsiFont} font, which isn't on this PC. " +
                 "Press Ctrl+Alt+U to go back to Unicode (works with SutonnyOMJ and every Unicode Bangla font).", ToolTipIcon.Warning);
         }
+    }
+
+    private void ShowTip(int timeout, string title, string text, ToolTipIcon icon)
+    {
+        _updateBalloon = false;
+        _tray.ShowBalloonTip(timeout, title, text, icon);
+    }
+
+    /// <summary>Asks GitHub for the latest release (once a day unless <paramref name="manual"/>) and announces a newer one.</summary>
+    private async Task CheckForUpdate(bool manual)
+    {
+        if (!manual && (!_settings.CheckForUpdates || DateTime.UtcNow - _settings.LastUpdateCheck < TimeSpan.FromHours(24))) return;
+
+        var latest = await UpdateChecker.GetLatestAsync();
+        if (latest == null)
+        {
+            if (manual) ShowTip(4000, "Word Predictor", "Couldn't reach GitHub to check for updates. Try again later.", ToolTipIcon.Warning);
+            return;
+        }
+        _settings.LastUpdateCheck = DateTime.UtcNow;
+        bool skipped = !manual && latest.Version.ToString() == _settings.SkippedVersion;
+        if (manual && latest.Version.ToString() == _settings.SkippedVersion) _settings.SkippedVersion = null;
+        try { _settings.Save(); } catch { }
+
+        if (latest.Version <= UpdateChecker.Current)
+        {
+            if (manual) ShowTip(3000, "Word Predictor", $"You have the latest version ({UpdateChecker.Current}).", ToolTipIcon.Info);
+            return;
+        }
+
+        _update = latest;
+        _updateItem.Text = $"Download Word Predictor {latest.Version}…";
+        _updateItem.Visible = _skipUpdateItem.Visible = !skipped;
+        if (skipped) return;
+        ShowTip(10000, $"Word Predictor {latest.Version} is available",
+            $"You have {UpdateChecker.Current}. Click here to open the download page.", ToolTipIcon.Info);
+        _updateBalloon = true;
+    }
+
+    private void SkipUpdate()
+    {
+        if (_update == null) return;
+        _settings.SkippedVersion = _update.Version.ToString();
+        try { _settings.Save(); } catch { }
+        _updateItem.Visible = _skipUpdateItem.Visible = false;
     }
 
     private string ModeName() => _settings.TypingMode == TypingMode.English
@@ -350,6 +414,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         _predictor.FlushPending();
         _saveTimer.Stop();
+        _updateTimer.Stop();
         if (_settings.LearnUsage) SaveLearned();
         UnregisterHotKey(_hotkeys.Handle, PauseHotkeyId);
         UnregisterHotKey(_hotkeys.Handle, LanguageHotkeyId);

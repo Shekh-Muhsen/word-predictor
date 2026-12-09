@@ -19,6 +19,7 @@ internal sealed class SettingsForm : Form
     private readonly CheckBox _space = Check("Add a space after an accepted word");
     private readonly CheckBox _startup = Check("Start Word Predictor when Windows starts");
     private readonly CheckBox _startMin = Check("Start minimised to the tray");
+    private readonly CheckBox _updates = Check("Tell me when a new version is available (checks GitHub once a day)");
 
     private readonly ComboBox _layout = Combo("Vertical list", "Horizontal row");
     private readonly ComboBox _position = Combo("Above the cursor", "Below the cursor");
@@ -62,7 +63,7 @@ internal sealed class SettingsForm : Form
         var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(12, 6) };
         tabs.TabPages.Add(Page("General",
             _enabled, Row("Dictionary", _region), Row("Suggestions shown", _max), Row("Show after typing (letters)", _minLetters),
-            Row("Accept top suggestion with", _accept), _ctrlNum, _space, Spacer(), _startup, _startMin));
+            Row("Accept top suggestion with", _accept), _ctrlNum, _space, Spacer(), _startup, _startMin, _updates));
         tabs.TabPages.Add(Page("বাংলা",
             Row("Typing language", _typing), Row("Bangla output", _bnOutput),
             Row("Switch English ⇄ বাংলা", _langKey), Row("Switch Unicode ⇄ SutonnyMJ", _encKey),
@@ -87,7 +88,8 @@ internal sealed class SettingsForm : Form
             })));
         tabs.TabPages.Add(Page("Privacy",
             Label("What you type is only looked at in memory to find the current word. It is never saved, " +
-                  "logged or sent anywhere; Word Predictor makes no network connections."),
+                  "logged or sent anywhere. The only network request is the optional daily update check " +
+                  "(General tab), which asks GitHub for the latest version number and sends nothing you typed."),
             _hidePwd, _uia,
             Label("Never run in these apps (process names, one per line, e.g. KeePass or chrome):"), _excluded));
         tabs.TabPages.Add(HowItWorks(wordCount, banglaWordCount));
@@ -141,6 +143,7 @@ internal sealed class SettingsForm : Form
         _space.Checked = _s.AddSpaceAfterWord;
         _startup.Checked = _s.StartWithWindows;
         _startMin.Checked = _s.StartMinimized;
+        _updates.Checked = _s.CheckForUpdates;
         _layout.SelectedIndex = (int)_s.Layout;
         _position.SelectedIndex = (int)_s.Position;
         _theme.SelectedIndex = (int)_s.Theme;
@@ -176,6 +179,7 @@ internal sealed class SettingsForm : Form
         _s.AddSpaceAfterWord = _space.Checked;
         _s.StartWithWindows = _startup.Checked;
         _s.StartMinimized = _startMin.Checked;
+        _s.CheckForUpdates = _updates.Checked;
         _s.Layout = (PopupLayout)_layout.SelectedIndex;
         _s.Position = (PopupPosition)_position.SelectedIndex;
         _s.Theme = (ThemeMode)_theme.SelectedIndex;

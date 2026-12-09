@@ -1,0 +1,8 @@
+bin/
+obj/
+publish/
+*.user
+.vs/
+tools/sources/
+__pycache__/
+*.zip

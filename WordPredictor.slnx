@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WordPredictor.Core/WordPredictor.Core.csproj" />
+    <Project Path="src/WordPredictor/WordPredictor.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WordPredictor.Tests/WordPredictor.Tests.csproj" />
+  </Folder>
+</Solution>

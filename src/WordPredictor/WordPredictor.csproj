@@ -6,15 +6,16 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWindowsForms>true</UseWindowsForms>
-    <!-- WPF is only referenced for System.Windows.Automation (UI Automation caret lookup). -->
-    <UseWPF>true</UseWPF>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyName>WordPredictor</AssemblyName>
     <Product>Word Predictor</Product>
-    <Version>1.0.0</Version>
-    <Description>Word suggestions beside your text cursor, in any Windows app.</Description>
+    <Version>1.1.0</Version>
+    <Description>Word suggestions beside your text cursor, in any Windows app. English and Bangla (Banglish phonetic, Unicode or SutonnyMJ).</Description>
     <Copyright>MIT License</Copyright>
+    <!-- A tray app: keep the heap small rather than optimise for throughput. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredCompilationQuickJitForLoops>true</TieredCompilationQuickJitForLoops>
   </PropertyGroup>
 
   <ItemGroup>

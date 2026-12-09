@@ -9,6 +9,10 @@ public enum AcceptKey { Tab, Enter, Insert }
 public enum PopupLayout { Vertical, Horizontal }
 public enum PopupPosition { Above, Below }
 public enum ThemeMode { System, Light, Dark }
+public enum TypingMode { English, Bangla }
+public enum BanglaEncoding { Unicode, SutonnyMJ }
+public enum LanguageHotkey { CtrlAltB, F12, CtrlAltSpace, None }
+public enum EncodingHotkey { CtrlAltU, CtrlAltS, None }
 
 public sealed class AppSettings
 {
@@ -36,6 +40,43 @@ public sealed class AppSettings
     public List<string> ExcludedApps { get; set; } =
         ["KeePass", "KeePassXC", "1Password", "Bitwarden", "mstsc", "vmconnect"];
     public List<string> CustomWords { get; set; } = [];
+
+    // Bangla phonetic typing: Banglish in, Bangla (Unicode or SutonnyMJ/Bijoy ANSI) out.
+    public TypingMode TypingMode { get; set; } = TypingMode.English;
+    public BanglaEncoding BanglaOutput { get; set; } = BanglaEncoding.Unicode;
+    public LanguageHotkey LanguageHotkey { get; set; } = LanguageHotkey.CtrlAltB;
+    public EncodingHotkey EncodingHotkey { get; set; } = EncodingHotkey.CtrlAltU;
+    public bool BanglaDigits { get; set; } = true;
+    public bool DotTypesDari { get; set; } = true;
+    public List<string> CustomBanglaWords { get; set; } = [];
+    // In Microsoft Word, switch the font at the cursor to these when typing Bangla.
+    public bool SetWordFont { get; set; } = true;
+    public string BanglaUnicodeFont { get; set; } = DefaultUnicodeFont();
+    public string BanglaAnsiFont { get; set; } = "SutonnyMJ";
+
+    public static readonly string[] UnicodeFontChoices = ["SutonnyOMJ", "Kalpurush", "SolaimanLipi", "Siyam Rupali", "Nikosh", "Noto Serif Bengali", "Noto Sans Bengali", "Hind Siliguri", "Tiro Bangla", "Anek Bangla", "Nirmala UI", "Vrinda"];
+    public static readonly string[] AnsiFontChoices = ["SutonnyMJ"];
+
+    private static string DefaultUnicodeFont() => UnicodeFontChoices.FirstOrDefault(IsFontInstalled) ?? "Nirmala UI";
+
+    public static bool IsFontInstalled(string name)
+    {
+        try
+        {
+            using var fonts = new System.Drawing.Text.InstalledFontCollection();
+            return fonts.Families.Any(f => f.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
+        }
+        catch { return false; }
+    }
+
+    /// <summary>The font to use in Word for the current output: the chosen one if installed, else the first installed choice.</summary>
+    public string? WordFontFor(BanglaEncoding output)
+    {
+        bool ansi = output == BanglaEncoding.SutonnyMJ;
+        var chosen = (ansi ? BanglaAnsiFont : BanglaUnicodeFont)?.Trim();
+        if (!string.IsNullOrEmpty(chosen) && IsFontInstalled(chosen)) return chosen;
+        return (ansi ? AnsiFontChoices : UnicodeFontChoices).FirstOrDefault(IsFontInstalled);
+    }
 
     public static string DataFolder { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WordPredictor");
@@ -82,6 +123,7 @@ public sealed class LearnedData
 {
     public Dictionary<string, int> Usage { get; set; } = [];
     public Dictionary<string, int> NewWords { get; set; } = [];
+    public Dictionary<string, int> BanglaUsage { get; set; } = [];
 
     private static string FilePath => Path.Combine(AppSettings.DataFolder, "learned.json");
 

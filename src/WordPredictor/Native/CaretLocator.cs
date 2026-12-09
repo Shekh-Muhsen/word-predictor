@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
-using System.Windows.Automation;
-using System.Windows.Automation.Text;
 using static WordPredictor.Native.NativeMethods;
+using static WordPredictor.Native.UiAutomation;
 
 namespace WordPredictor.Native;
 
@@ -25,37 +24,44 @@ internal static class CaretLocator
         IntPtr focus = foreground;
         bool password = false;
 
-        AutomationElement? focused = null;
+        IUIAutomationElement? focused = null;
         if (useUiAutomation)
         {
             try
             {
-                focused = AutomationElement.FocusedElement;
-                password = focused?.Current.IsPassword == true;
+                focused = Instance?.GetFocusedElement();
+                password = focused?.GetCurrentPropertyValue(UIA_IsPasswordPropertyId) is true;
             }
             catch { focused = null; }
         }
 
-        if (GetGUIThreadInfo(thread, ref gti))
+        try
         {
-            if (gti.hwndFocus != IntPtr.Zero) focus = gti.hwndFocus;
-            var r = gti.rcCaret;
-            if (gti.hwndCaret != IntPtr.Zero && (r.Right > r.Left || r.Bottom > r.Top))
+            if (GetGUIThreadInfo(thread, ref gti))
             {
-                var p = new POINT { X = r.Left, Y = r.Top };
-                ClientToScreen(gti.hwndCaret, ref p);
-                int h = Math.Max(r.Bottom - r.Top, 16);
-                return new CaretInfo(new Rectangle(p.X, p.Y, Math.Max(r.Right - r.Left, 1), h), CaretSource.Win32, password);
+                if (gti.hwndFocus != IntPtr.Zero) focus = gti.hwndFocus;
+                var r = gti.rcCaret;
+                if (gti.hwndCaret != IntPtr.Zero && (r.Right > r.Left || r.Bottom > r.Top))
+                {
+                    var p = new POINT { X = r.Left, Y = r.Top };
+                    ClientToScreen(gti.hwndCaret, ref p);
+                    int h = Math.Max(r.Bottom - r.Top, 16);
+                    return new CaretInfo(new Rectangle(p.X, p.Y, Math.Max(r.Right - r.Left, 1), h), CaretSource.Win32, password);
+                }
+            }
+
+            var msaa = FromMsaa(focus);
+            if (msaa is { } m) return new CaretInfo(m, CaretSource.Accessibility, password);
+
+            if (focused != null)
+            {
+                var uia = FromUiAutomation(focused);
+                if (uia is { } u) return new CaretInfo(u, CaretSource.UIAutomation, password);
             }
         }
-
-        var msaa = FromMsaa(focus);
-        if (msaa is { } m) return new CaretInfo(m, CaretSource.Accessibility, password);
-
-        if (focused != null)
+        finally
         {
-            var uia = FromUiAutomation(focused);
-            if (uia is { } u) return new CaretInfo(u, CaretSource.UIAutomation, password);
+            if (focused != null) Marshal.ReleaseComObject(focused);
         }
 
         GetCursorPos(out var cur);
@@ -77,33 +83,39 @@ internal static class CaretLocator
         catch { return null; }
     }
 
-    private static Rectangle? FromUiAutomation(AutomationElement element)
+    private static Rectangle? FromUiAutomation(IUIAutomationElement element)
     {
+        object? pattern = null;
+        IUIAutomationTextRangeArray? selection = null;
+        IUIAutomationTextRange? range = null, before = null;
         try
         {
-            if (!element.TryGetCurrentPattern(TextPattern.Pattern, out var p) || p is not TextPattern text) return null;
-            var selection = text.GetSelection();
+            pattern = element.GetCurrentPattern(UIA_TextPatternId);
+            if (pattern is not IUIAutomationTextPattern text) return null;
+            selection = text.GetSelection();
             if (selection.Length == 0) return null;
-            var range = selection[0];
+            range = selection.GetElement(0);
 
-            var rects = range.GetBoundingRectangles();
-            if (rects.Length > 0 && rects[0].Height > 0)
-            {
-                var r = rects[^1];
-                return new Rectangle((int)r.Right, (int)r.Top, 1, (int)r.Height);
-            }
+            // Rectangles come as [left, top, width, height] * n.
+            if (LastRect(range.GetBoundingRectangles()) is { } r) return r;
 
             // An empty selection has no rectangle: measure the character just before the caret.
-            var before = range.Clone();
-            before.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -1);
-            rects = before.GetBoundingRectangles();
-            if (rects.Length > 0 && rects[0].Height > 0)
-            {
-                var r = rects[^1];
-                return new Rectangle((int)r.Right, (int)r.Top, 1, (int)r.Height);
-            }
+            before = range.Clone();
+            before.MoveEndpointByUnit(0, 0, -1);
+            return LastRect(before.GetBoundingRectangles());
         }
-        catch { }
-        return null;
+        catch { return null; }
+        finally
+        {
+            foreach (var o in new object?[] { before, range, selection, pattern })
+                if (o != null) Marshal.ReleaseComObject(o);
+        }
+    }
+
+    private static Rectangle? LastRect(double[]? r)
+    {
+        if (r == null || r.Length < 4 || r[^1] <= 0) return null;
+        double left = r[^4], top = r[^3], width = r[^2], height = r[^1];
+        return new Rectangle((int)(left + width), (int)top, 1, (int)height);
     }
 }

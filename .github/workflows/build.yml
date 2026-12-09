@@ -20,11 +20,12 @@ jobs:
       - name: Test
         run: dotnet test WordPredictor.slnx -c Release
       - name: Publish
-        run: dotnet publish src/WordPredictor/WordPredictor.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish
+        run: dotnet publish src/WordPredictor/WordPredictor.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=false -p:DebugType=none -o publish
       - name: Package
         shell: pwsh
         run: |
           Copy-Item install.ps1, uninstall.ps1, README.md, LICENSE, THIRD-PARTY-NOTICES.md publish/
+          Copy-Item fonts publish/fonts -Recurse
           Compress-Archive -Path publish/* -DestinationPath WordPredictor-win-x64.zip -Force
       - uses: actions/upload-artifact@v4
         with:

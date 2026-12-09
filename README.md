@@ -21,6 +21,22 @@ Type a few letters, then press <kbd>Tab</kbd> to take the top word, <kbd>Ctrl</k
 - **Runs in the system tray**: it starts with Windows if you want it to, and you pause or resume it anywhere with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd>.
 - **Private by design**: no network access at all, never active in password boxes, and you can exclude apps such as your password manager.
 - **Looks native**: Windows 11 rounded corners, light and dark themes, and a horizontal or vertical layout, shown above or below the cursor.
+- **বাংলা: type Banglish, get Bangla**: switch with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd>, type *ami tomake bhalobashi*, and pick from Bangla words found **by sound** in a 400,000-word dictionary (*valo*, *bhalo* and *bhaalo* all find ভালো). Conjuncts join on their own (*bondhu* → বন্ধু, *shikkha* → শিক্ষা). Output is **Unicode** or **SutonnyMJ (Bijoy ANSI)**, switched with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd>.
+
+## বাংলা (Bangla) typing
+
+| Action | Keys |
+|---|---|
+| Switch English ⇄ বাংলা | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd> (or F12 / Ctrl+Alt+Space, set on the বাংলা tab) |
+| Switch Unicode ⇄ SutonnyMJ output | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd> (or Ctrl+Alt+S) |
+| Take the highlighted Bangla word | <kbd>Space</kbd> (or <kbd>Tab</kbd>) |
+| Pick another | arrow keys, <kbd>Ctrl</kbd>+<kbd>1</kbd>…<kbd>9</kbd>, or click |
+| Type the English letters as typed | <kbd>Esc</kbd> |
+
+In Bangla mode, the Banglish you type is shown in the suggestion bar (not in the app) until the word ends. The tray icon turns green (বা = Unicode, বি = SutonnyMJ).
+The phonetic rules follow Avro: `T` ট, `Th` ঠ, `D` ড, `N` ণ, `Sh` ষ, `sh`/`S` শ, `R` ড়, `y` য় / য-ফলা, `w` ব-ফলা, `ng` ং, `Ng` ঙ, `^` ঁ, `:` ঃ, `rri` ঋ, `O` ও, `OI` ঐ, `OU` ঔ, `I` ঈ, `U` ঊ, `kkh`/`ksh` ক্ষ, `gg` জ্ঞ, ``t`` `` ৎ; a backtick stops two letters from joining. Digits type ০–৯ and `.` types । (both can be turned off).
+
+**SutonnyMJ** output types Bijoy ANSI text, which only reads correctly in the SutonnyMJ font (installed with Bijoy). Set your document's font to SutonnyMJ. For the web, chat and email, use Unicode.
 
 ## Install
 
@@ -37,9 +53,11 @@ This installs it for your user only (no admin rights needed) into `%LOCALAPPDATA
 ```powershell
 git clone https://github.com/Shekh-Muhsen/word-predictor.git
 cd word-predictor
-dotnet publish src\WordPredictor\WordPredictor.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish
+dotnet publish src\WordPredictor\WordPredictor.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=false -o publish
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
+
+**Fonts:** put any `.ttf`/`.otf` files (for example your licensed `SutonnyMJ.ttf`) in a `fonts` folder next to `install.ps1` and the installer installs them for your user too. Fonts are not bundled in the release: SutonnyMJ/SutonnyOMJ belong to Bijoy (Ananda Computers).
 
 **Uninstall:** use *Settings → Apps → Word Predictor → Uninstall*, or run `uninstall.ps1` (add `-KeepData` to keep your settings).
 

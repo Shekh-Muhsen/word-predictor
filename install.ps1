@@ -31,6 +31,42 @@ Copy-Item $Source $exe -Force
 $uninstaller = Join-Path $here 'uninstall.ps1'
 if (Test-Path $uninstaller) { Copy-Item $uninstaller (Join-Path $dir 'uninstall.ps1') -Force }
 
+# Fonts: any .ttf / .otf in a "fonts" folder next to this script (e.g. your licensed SutonnyMJ.ttf)
+# is installed for the current user, the same way Windows does it when you click "Install".
+$fontSource = Join-Path $here 'fonts'
+if (Test-Path $fontSource) {
+    Add-Type -AssemblyName System.Drawing
+    Add-Type -Namespace WordPredictorSetup -Name FontApi -MemberDefinition @'
+[DllImport("gdi32.dll", CharSet = CharSet.Unicode)] public static extern int AddFontResource(string file);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+'@
+    $userFonts = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'
+    $fontKey = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts'
+    New-Item -ItemType Directory -Force $userFonts | Out-Null
+    if (-not (Test-Path $fontKey)) { New-Item -Path $fontKey -Force | Out-Null }
+    $installed = @()
+    foreach ($font in Get-ChildItem $fontSource -File | Where-Object { $_.Extension -in '.ttf', '.otf' }) {
+        $collection = New-Object System.Drawing.Text.PrivateFontCollection
+        try { $collection.AddFontFile($font.FullName); $family = $collection.Families[0].Name } catch { $family = $font.BaseName } finally { $collection.Dispose() }
+        $style = [IO.Path]::GetFileNameWithoutExtension($font.Name)
+        $kind = if ($font.Extension -eq '.otf') { 'OpenType' } else { 'TrueType' }
+        $regName = if ($style -match '-(\w+)$' -and $Matches[1] -ne 'Regular') { "$family $($Matches[1]) ($kind)" } else { "$family ($kind)" }
+        # Already installed (for this user or for everyone): leave it alone, it may be in use.
+        if ((Get-ItemProperty -Path $fontKey -Name $regName -ErrorAction SilentlyContinue) -or
+            (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts' -Name $regName -ErrorAction SilentlyContinue)) { continue }
+        $dest = Join-Path $userFonts $font.Name
+        try { Copy-Item $font.FullName $dest -Force -ErrorAction Stop } catch { Write-Warning "Skipped $($font.Name): $($_.Exception.Message)"; continue }
+        New-ItemProperty -Path $fontKey -Name $regName -Value $dest -PropertyType String -Force | Out-Null
+        [void][WordPredictorSetup.FontApi]::AddFontResource($dest)
+        $installed += $family
+    }
+    if ($installed.Count -gt 0) {
+        $r = [IntPtr]::Zero
+        [void][WordPredictorSetup.FontApi]::SendMessageTimeout([IntPtr]0xffff, 0x001D, [IntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$r) # WM_FONTCHANGE
+        Write-Host "Installed fonts: $($installed -join ', ') (restart Word to see them)."
+    }
+}
+
 # Start Menu shortcut
 $programs = [Environment]::GetFolderPath('Programs')
 $shell = New-Object -ComObject WScript.Shell

@@ -1,4 +1,6 @@
+using System.Drawing.Text;
 using WordPredictor.Core;
+using WordPredictor.Core.Bangla;
 using static WordPredictor.Native.NativeMethods;
 
 namespace WordPredictor;
@@ -7,17 +9,26 @@ namespace WordPredictor;
 internal sealed class TrayApp : ApplicationContext
 {
     private const int PauseHotkeyId = 1;
+    private const int LanguageHotkeyId = 2;
+    private const int EncodingHotkeyId = 3;
 
     private readonly NotifyIcon _tray;
     private readonly HotkeyWindow _hotkeys;
-    private readonly WordEngine _engine;
+    // Only the dictionary of the current typing language is kept in memory.
+    private WordEngine? _engine;
+    private BanglaEngine? _bangla;
+    private bool _banglaLoading;
+    private LearnedData _learned;
+    private static int _englishCount, _banglaCount;
     private readonly Predictor _predictor;
     private readonly Icon _icon;
+    private Icon? _modeIcon;
     private readonly System.Windows.Forms.Timer _saveTimer = new() { Interval = 5000 };
     private AppSettings _settings;
     private SettingsForm? _settingsForm;
     private readonly ToolStripMenuItem _enabledItem;
     private readonly ToolStripMenuItem[] _regionItems;
+    private readonly ToolStripMenuItem _englishItem, _banglaItem, _unicodeItem, _sutonnyItem;
 
     public TrayApp(bool startMinimized)
     {
@@ -27,19 +38,16 @@ internal sealed class TrayApp : ApplicationContext
         Startup.Apply(_settings.StartWithWindows);
 
         _icon = LoadIcon();
-        _engine = WordEngine.LoadEmbedded();
-        _engine.Region = _settings.Region;
-        _engine.SetCustomWords(_settings.CustomWords);
-        var learned = LearnedData.Load();
-        _engine.LoadLearned(learned.Usage, learned.NewWords);
-        _engine.UsageChanged += () => { _saveTimer.Stop(); _saveTimer.Start(); };
+        _learned = LearnedData.Load();
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveLearned(); };
 
         _hotkeys = new HotkeyWindow();
-        _hotkeys.Pressed += id => { if (id == PauseHotkeyId) SetEnabled(!_settings.Enabled, showTip: true); };
+        _hotkeys.Pressed += OnHotkey;
         RegisterHotKey(_hotkeys.Handle, PauseHotkeyId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.P);
+        RegisterModeHotkeys();
 
-        _predictor = new Predictor(_engine, _settings, _hotkeys.Control);
+        _predictor = new Predictor(_settings, _hotkeys.Control);
+        EnsureEngines(wait: true);
 
         _enabledItem = new ToolStripMenuItem("Enabled", null, (_, _) => SetEnabled(!_settings.Enabled, false)) { ShortcutKeyDisplayString = "Ctrl+Alt+P" };
         _regionItems =
@@ -48,12 +56,22 @@ internal sealed class TrayApp : ApplicationContext
             new ToolStripMenuItem("UK English", null, (_, _) => SetRegion(DictionaryRegion.UK)),
             new ToolStripMenuItem("Both", null, (_, _) => SetRegion(DictionaryRegion.Both)),
         ];
+        _englishItem = new ToolStripMenuItem("English", null, (_, _) => SetTypingMode(TypingMode.English, false));
+        _banglaItem = new ToolStripMenuItem("বাংলা (Banglish phonetic)", null, (_, _) => SetTypingMode(TypingMode.Bangla, false));
+        _unicodeItem = new ToolStripMenuItem("Bangla output: Unicode", null, (_, _) => SetEncoding(BanglaEncoding.Unicode, false));
+        _sutonnyItem = new ToolStripMenuItem("Bangla output: SutonnyMJ (Bijoy)", null, (_, _) => SetEncoding(BanglaEncoding.SutonnyMJ, false));
+
         var menu = new ContextMenuStrip();
         menu.Items.Add(_enabledItem);
-        menu.Items.Add(new ToolStripMenuItem("Dictionary", null, _regionItems));
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(_englishItem);
+        menu.Items.Add(_banglaItem);
+        menu.Items.Add(_unicodeItem);
+        menu.Items.Add(_sutonnyItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("English dictionary", null, _regionItems));
         menu.Items.Add("Settings…", null, (_, _) => ShowSettings(0));
-        menu.Items.Add("How it works", null, (_, _) => ShowSettings(4));
+        menu.Items.Add("How it works", null, (_, _) => ShowSettings(5));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
 
@@ -64,14 +82,120 @@ internal sealed class TrayApp : ApplicationContext
         if (firstRun)
         {
             _tray.ShowBalloonTip(5000, "Word Predictor is running",
-                "Start typing anywhere — suggestions appear by your cursor. Tab accepts, Ctrl+1–9 picks. Settings are in this tray icon.",
+                "Type anywhere: suggestions appear by your cursor. Tab accepts, Ctrl+1–9 picks. " +
+                "Ctrl+Alt+B switches English ⇄ বাংলা (type Banglish). Ctrl+Alt+U switches Unicode ⇄ SutonnyMJ.",
                 ToolTipIcon.Info);
         }
-        if (firstRun || (!startMinimized && !_settings.StartMinimized)) ShowSettings(firstRun ? 4 : 0);
+        if (firstRun || (!startMinimized && !_settings.StartMinimized)) ShowSettings(firstRun ? 5 : 0);
     }
 
     /// <summary>Called when the user launches the app a second time.</summary>
     public void BringToFront() => ShowSettings(0);
+
+    private void QueueSave() { _saveTimer.Stop(); _saveTimer.Start(); }
+
+    /// <summary>
+    /// Loads the dictionary of the current typing language and frees the other one. The Bangla
+    /// dictionary takes about a second to index, so after start-up it loads in the background.
+    /// </summary>
+    private void EnsureEngines(bool wait)
+    {
+        bool bangla = _settings.TypingMode == TypingMode.Bangla;
+        bool freed = false;
+        if (bangla && _engine != null) { StashLearned(); _engine = null; freed = true; }
+        if (!bangla && _bangla != null) { StashLearned(); _bangla = null; freed = true; }
+
+        if (!bangla && _engine == null)
+        {
+            _engine = WordEngine.LoadEmbedded();
+            _engine.Region = _settings.Region;
+            _engine.SetCustomWords(_settings.CustomWords);
+            _engine.LoadLearned(_learned.Usage, _learned.NewWords);
+            _engine.UsageChanged += QueueSave;
+            _englishCount = _engine.WordCount;
+            freed = true;
+        }
+        if (bangla && _bangla == null && !_banglaLoading)
+        {
+            if (wait) AttachBangla(BanglaEngine.LoadEmbedded());
+            else
+            {
+                _banglaLoading = true;
+                Task.Run(BanglaEngine.LoadEmbedded).ContinueWith(t =>
+                {
+                    if (t.IsCompletedSuccessfully) _hotkeys.Control.BeginInvoke(() => { _banglaLoading = false; AttachBangla(t.Result); });
+                    else _hotkeys.Control.BeginInvoke(() => _banglaLoading = false);
+                });
+            }
+        }
+
+        _predictor.SetEngines(_engine, _bangla);
+        if (freed) TrimMemory();
+    }
+
+    private void AttachBangla(BanglaEngine engine)
+    {
+        if (_settings.TypingMode != TypingMode.Bangla) return; // switched back while loading
+        engine.SetCustomWords(_settings.CustomBanglaWords);
+        engine.LoadLearned(_learned.BanglaUsage);
+        engine.UsageChanged += QueueSave;
+        _bangla = engine;
+        _banglaCount = engine.WordCount;
+        _predictor.SetEngines(_engine, _bangla);
+        TrimMemory();
+    }
+
+    // Loading or dropping a dictionary leaves tens of MB of garbage the GC would otherwise keep
+    // reserved: compact and hand that memory back to Windows.
+    private static void TrimMemory() => GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+
+    /// <summary>Copies the loaded engines' learned counts into <see cref="_learned"/>.</summary>
+    private void StashLearned()
+    {
+        if (_engine != null) { _learned.Usage = new(_engine.UsageCounts); _learned.NewWords = new(_engine.NewWordCounts); }
+        if (_bangla != null) _learned.BanglaUsage = new(_bangla.UsageCounts);
+    }
+
+    private void OnHotkey(int id)
+    {
+        switch (id)
+        {
+            case PauseHotkeyId: SetEnabled(!_settings.Enabled, showTip: true); break;
+            case LanguageHotkeyId:
+                SetTypingMode(_settings.TypingMode == TypingMode.Bangla ? TypingMode.English : TypingMode.Bangla, true);
+                break;
+            case EncodingHotkeyId:
+                SetEncoding(_settings.BanglaOutput == BanglaEncoding.Unicode ? BanglaEncoding.SutonnyMJ : BanglaEncoding.Unicode, true);
+                break;
+        }
+    }
+
+    private void RegisterModeHotkeys()
+    {
+        UnregisterHotKey(_hotkeys.Handle, LanguageHotkeyId);
+        UnregisterHotKey(_hotkeys.Handle, EncodingHotkeyId);
+        switch (_settings.LanguageHotkey)
+        {
+            case LanguageHotkey.CtrlAltB: RegisterHotKey(_hotkeys.Handle, LanguageHotkeyId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.B); break;
+            case LanguageHotkey.F12: RegisterHotKey(_hotkeys.Handle, LanguageHotkeyId, MOD_NOREPEAT, (uint)Keys.F12); break;
+            case LanguageHotkey.CtrlAltSpace: RegisterHotKey(_hotkeys.Handle, LanguageHotkeyId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.Space); break;
+        }
+        switch (_settings.EncodingHotkey)
+        {
+            case EncodingHotkey.CtrlAltU: RegisterHotKey(_hotkeys.Handle, EncodingHotkeyId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.U); break;
+            case EncodingHotkey.CtrlAltS: RegisterHotKey(_hotkeys.Handle, EncodingHotkeyId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.S); break;
+        }
+    }
+
+    public static string LanguageHotkeyText(LanguageHotkey h) => h switch
+    {
+        LanguageHotkey.CtrlAltB => "Ctrl+Alt+B", LanguageHotkey.F12 => "F12", LanguageHotkey.CtrlAltSpace => "Ctrl+Alt+Space", _ => ""
+    };
+
+    public static string EncodingHotkeyText(EncodingHotkey h) => h switch
+    {
+        EncodingHotkey.CtrlAltU => "Ctrl+Alt+U", EncodingHotkey.CtrlAltS => "Ctrl+Alt+S", _ => ""
+    };
 
     private static Icon LoadIcon()
     {
@@ -79,14 +203,30 @@ internal sealed class TrayApp : ApplicationContext
         return s != null ? new Icon(s) : SystemIcons.Application;
     }
 
+    /// <summary>Word count of a dictionary, without loading it (counts its lines once).</summary>
+    private static int WordCount(ref int cached, string resource)
+    {
+        if (cached > 0) return cached;
+        try
+        {
+            using var s = typeof(WordEngine).Assembly.GetManifestResourceStream("WordPredictor.Core.Data." + resource);
+            if (s == null) return 0;
+            var buf = new byte[81920];
+            int n, lines = 0;
+            while ((n = s.Read(buf, 0, buf.Length)) > 0) lines += buf.AsSpan(0, n).Count((byte)'\n');
+            return cached = lines;
+        }
+        catch { return 0; }
+    }
+
     private void ShowSettings(int tab)
     {
         if (_settingsForm == null || _settingsForm.IsDisposed)
         {
-            _settingsForm = new SettingsForm(_settings, _engine.WordCount, _icon);
+            _settingsForm = new SettingsForm(_settings, WordCount(ref _englishCount, "words.tsv"), WordCount(ref _banglaCount, "words-bn.tsv"), _icon);
             _settingsForm.Saved += ApplySettings;
             _settingsForm.QuitRequested += ExitThread;
-            _settingsForm.ClearLearnedRequested += () => { _engine.ClearLearned(); LearnedData.Delete(); };
+            _settingsForm.ClearLearnedRequested += () => { _engine?.ClearLearned(); _bangla?.ClearLearned(); _learned = new LearnedData(); LearnedData.Delete(); };
         }
         else _settingsForm.Reload(_settings);
 
@@ -98,12 +238,16 @@ internal sealed class TrayApp : ApplicationContext
 
     private void ApplySettings(AppSettings s)
     {
+        _predictor.FlushPending();
+        bool hotkeysChanged = s.LanguageHotkey != _settings.LanguageHotkey || s.EncodingHotkey != _settings.EncodingHotkey;
         _settings = s;
         _settings.Save();
         Startup.Apply(s.StartWithWindows);
-        _engine.Region = s.Region;
-        _engine.SetCustomWords(s.CustomWords);
+        if (_engine != null) { _engine.Region = s.Region; _engine.SetCustomWords(s.CustomWords); }
+        _bangla?.SetCustomWords(s.CustomBanglaWords);
         _predictor.ApplySettings(s);
+        EnsureEngines(wait: false);
+        if (hotkeysChanged) RegisterModeHotkeys();
         RefreshUi();
     }
 
@@ -114,6 +258,34 @@ internal sealed class TrayApp : ApplicationContext
         ApplySettings(s);
         if (showTip) _tray.ShowBalloonTip(1500, "Word Predictor", on ? "Suggestions on" : "Paused", ToolTipIcon.None);
     }
+
+    private void SetTypingMode(TypingMode mode, bool showHint)
+    {
+        var s = _settings.Clone();
+        s.TypingMode = mode;
+        if (mode == TypingMode.Bangla) s.Enabled = true;
+        else { _predictor.FlushPending(); _predictor.RestoreWordFont(); }
+        ApplySettings(s);
+        if (showHint) _predictor.ShowHint(ModeName());
+    }
+
+    private void SetEncoding(BanglaEncoding e, bool showHint)
+    {
+        var s = _settings.Clone();
+        s.BanglaOutput = e;
+        ApplySettings(s);
+        if (showHint) _predictor.ShowHint(ModeName());
+        if (e == BanglaEncoding.SutonnyMJ && !FontFamily.Families.Any(f => f.Name.Equals(s.BanglaAnsiFont, StringComparison.OrdinalIgnoreCase)))
+        {
+            _tray.ShowBalloonTip(6000, $"{s.BanglaAnsiFont} font is not installed",
+                $"SutonnyMJ output only reads correctly in the {s.BanglaAnsiFont} font, which isn't on this PC. " +
+                "Press Ctrl+Alt+U to go back to Unicode (works with SutonnyOMJ and every Unicode Bangla font).", ToolTipIcon.Warning);
+        }
+    }
+
+    private string ModeName() => _settings.TypingMode == TypingMode.English
+        ? "English"
+        : _settings.BanglaOutput == BanglaEncoding.SutonnyMJ ? "বাংলা · SutonnyMJ" : "বাংলা · Unicode";
 
     private void SetRegion(DictionaryRegion r)
     {
@@ -126,23 +298,66 @@ internal sealed class TrayApp : ApplicationContext
     {
         _enabledItem.Checked = _settings.Enabled;
         for (int i = 0; i < _regionItems.Length; i++) _regionItems[i].Checked = (int)_settings.Region == i;
+        bool bangla = _settings.TypingMode == TypingMode.Bangla;
+        _englishItem.Checked = !bangla;
+        _banglaItem.Checked = bangla;
+        _unicodeItem.Checked = _settings.BanglaOutput == BanglaEncoding.Unicode;
+        _sutonnyItem.Checked = _settings.BanglaOutput == BanglaEncoding.SutonnyMJ;
+        var lang = LanguageHotkeyText(_settings.LanguageHotkey);
+        _englishItem.ShortcutKeyDisplayString = _banglaItem.ShortcutKeyDisplayString = lang;
+        _unicodeItem.ShortcutKeyDisplayString = _sutonnyItem.ShortcutKeyDisplayString = EncodingHotkeyText(_settings.EncodingHotkey);
+
         var region = _settings.Region switch { DictionaryRegion.UK => "UK", DictionaryRegion.Both => "US+UK", _ => "US" };
-        _tray.Text = $"Word Predictor — {(_settings.Enabled ? "on" : "paused")} ({region})";
+        var mode = bangla ? (_settings.BanglaOutput == BanglaEncoding.SutonnyMJ ? "Bangla, SutonnyMJ" : "Bangla, Unicode") : $"English {region}";
+        var text = $"Word Predictor — {(_settings.Enabled ? "on" : "paused")} ({mode})";
+        _tray.Text = text.Length > 63 ? text[..63] : text;
+
+        var old = _modeIcon;
+        _modeIcon = bangla ? MakeModeIcon(_settings.BanglaOutput == BanglaEncoding.SutonnyMJ ? "বি" : "বা") : null;
+        _tray.Icon = _modeIcon ?? _icon;
+        if (old != null) { DestroyIcon(old.Handle); old.Dispose(); }
+    }
+
+    /// <summary>A small tray icon with a Bangla letter, so the current typing mode is visible at a glance.</summary>
+    private static Icon MakeModeIcon(string text)
+    {
+        int size = SystemInformation.SmallIconSize.Width;
+        using var bmp = new Bitmap(size, size);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            using var back = new SolidBrush(Color.FromArgb(0, 106, 78)); // Bangladesh green
+            g.FillRectangle(back, 0, 0, size, size);
+            var family = FontFamily.Families.FirstOrDefault(f => f.Name == "Nirmala UI") ?? FontFamily.GenericSansSerif;
+            using var font = new Font(family, size * 0.55f, FontStyle.Bold, GraphicsUnit.Pixel);
+            var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            g.DrawString(text, font, Brushes.White, new RectangleF(0, 0, size, size + 1), sf);
+        }
+        return Icon.FromHandle(bmp.GetHicon());
     }
 
     private void SaveLearned()
     {
-        try { new LearnedData { Usage = new(_engine.UsageCounts), NewWords = new(_engine.NewWordCounts) }.Save(); } catch { }
+        try
+        {
+            StashLearned();
+            _learned.Save();
+        }
+        catch { }
     }
 
     protected override void ExitThreadCore()
     {
+        _predictor.FlushPending();
         _saveTimer.Stop();
         if (_settings.LearnUsage) SaveLearned();
         UnregisterHotKey(_hotkeys.Handle, PauseHotkeyId);
+        UnregisterHotKey(_hotkeys.Handle, LanguageHotkeyId);
+        UnregisterHotKey(_hotkeys.Handle, EncodingHotkeyId);
         _predictor.Dispose();
         _tray.Visible = false;
         _tray.Dispose();
+        if (_modeIcon != null) DestroyIcon(_modeIcon.Handle);
         _settingsForm?.Dispose();
         _hotkeys.Dispose();
         base.ExitThreadCore();

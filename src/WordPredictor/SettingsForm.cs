@@ -35,7 +35,19 @@ internal sealed class SettingsForm : Form
     private readonly CheckBox _hidePwd = Check("Never show suggestions in password boxes");
     private readonly TextBox _excluded = MultiLine();
 
-    public SettingsForm(AppSettings settings, int wordCount, Icon icon)
+    private readonly ComboBox _typing = Combo("English", "বাংলা — Banglish phonetic");
+    private readonly ComboBox _bnOutput = Combo("Unicode (any Bangla font)", "SutonnyMJ / Bijoy ANSI");
+    private readonly ComboBox _langKey = Combo("Ctrl+Alt+B", "F12", "Ctrl+Alt+Space", "None");
+    private readonly ComboBox _encKey = Combo("Ctrl+Alt+U", "Ctrl+Alt+S", "None");
+    private readonly CheckBox _bnDigits = Check("Type Bangla digits (০১২৩…) in Bangla mode");
+    private readonly CheckBox _dari = Check("Full stop (.) types দাঁড়ি (।)");
+    private readonly TextBox _customBn = MultiLine();
+    private readonly CheckBox _wordFont = Check("In Microsoft Word, switch to the Bangla font automatically (like Bijoy)");
+    // Only fonts installed on this PC are offered (any other name can still be typed in).
+    private readonly ComboBox _uniFont = EditableCombo(AppSettings.UnicodeFontChoices.Where(AppSettings.IsFontInstalled).ToArray());
+    private readonly ComboBox _ansiFont = EditableCombo(AppSettings.AnsiFontChoices.Where(AppSettings.IsFontInstalled).ToArray());
+
+    public SettingsForm(AppSettings settings, int wordCount, int banglaWordCount, Icon icon)
     {
         _s = settings.Clone();
         Text = "Word Predictor — Settings";
@@ -51,6 +63,18 @@ internal sealed class SettingsForm : Form
         tabs.TabPages.Add(Page("General",
             _enabled, Row("Dictionary", _region), Row("Suggestions shown", _max), Row("Show after typing (letters)", _minLetters),
             Row("Accept top suggestion with", _accept), _ctrlNum, _space, Spacer(), _startup, _startMin));
+        tabs.TabPages.Add(Page("বাংলা",
+            Row("Typing language", _typing), Row("Bangla output", _bnOutput),
+            Row("Switch English ⇄ বাংলা", _langKey), Row("Switch Unicode ⇄ SutonnyMJ", _encKey),
+            _bnDigits, _dari,
+            _wordFont, Row("Font for Unicode output", _uniFont), Row("Font for SutonnyMJ output", _ansiFont),
+            Label("Type Banglish (ami tomake bhalobashi) and pick the Bangla word: Space takes the highlighted one, " +
+                  "arrows or Ctrl+1–9 pick another, Esc types the English letters as they are. " +
+                  "Conjuncts join on their own (bondhu → বন্ধু, shikkha → শিক্ষা, rashtro → রাষ্ট্র); a backtick (`) stops a join."),
+            Label("Unicode works with every Unicode Bangla font, including SutonnyOMJ, Nirmala UI, Kalpurush and SolaimanLipi. " +
+                  "SutonnyMJ output types legacy Bijoy ANSI text, which only reads correctly in the ANSI font SutonnyMJ " +
+                  "(not SutonnyOMJ, which is Unicode)."),
+            Label($"Your own Bangla words, one per line ({banglaWordCount:N0} words built in):"), _customBn));
         tabs.TabPages.Add(Page("Appearance",
             Row("Layout", _layout), Row("Position", _position), Row("Theme", _theme), Row("Font size", _font), Row("Opacity (%)", _opacity), _hints));
         tabs.TabPages.Add(Page("My words",
@@ -66,7 +90,7 @@ internal sealed class SettingsForm : Form
                   "logged or sent anywhere; Word Predictor makes no network connections."),
             _hidePwd, _uia,
             Label("Never run in these apps (process names, one per line, e.g. KeePass or chrome):"), _excluded));
-        tabs.TabPages.Add(HowItWorks(wordCount));
+        tabs.TabPages.Add(HowItWorks(wordCount, banglaWordCount));
 
         var ok = new Button { Text = "Save", AutoSize = true, DialogResult = DialogResult.None };
         var cancel = new Button { Text = "Cancel", AutoSize = true };
@@ -101,7 +125,8 @@ internal sealed class SettingsForm : Form
     public void Reload(AppSettings settings)
     {
         var fresh = settings.Clone();
-        foreach (var p in typeof(AppSettings).GetProperties()) p.SetValue(_s, p.GetValue(fresh));
+        foreach (var p in typeof(AppSettings).GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+            if (p.CanWrite) p.SetValue(_s, p.GetValue(fresh));
         Populate();
     }
 
@@ -128,6 +153,16 @@ internal sealed class SettingsForm : Form
         _uia.Checked = _s.UseUIAutomation;
         _hidePwd.Checked = _s.HideInPasswordFields;
         _excluded.Text = string.Join(Environment.NewLine, _s.ExcludedApps);
+        _typing.SelectedIndex = (int)_s.TypingMode;
+        _bnOutput.SelectedIndex = (int)_s.BanglaOutput;
+        _langKey.SelectedIndex = (int)_s.LanguageHotkey;
+        _encKey.SelectedIndex = (int)_s.EncodingHotkey;
+        _bnDigits.Checked = _s.BanglaDigits;
+        _dari.Checked = _s.DotTypesDari;
+        _customBn.Text = string.Join(Environment.NewLine, _s.CustomBanglaWords);
+        _wordFont.Checked = _s.SetWordFont;
+        _uniFont.Text = _s.BanglaUnicodeFont;
+        _ansiFont.Text = _s.BanglaAnsiFont;
     }
 
     private void Collect()
@@ -153,12 +188,22 @@ internal sealed class SettingsForm : Form
         _s.UseUIAutomation = _uia.Checked;
         _s.HideInPasswordFields = _hidePwd.Checked;
         _s.ExcludedApps = Lines(_excluded);
+        _s.TypingMode = (TypingMode)_typing.SelectedIndex;
+        _s.BanglaOutput = (BanglaEncoding)_bnOutput.SelectedIndex;
+        _s.LanguageHotkey = (LanguageHotkey)_langKey.SelectedIndex;
+        _s.EncodingHotkey = (EncodingHotkey)_encKey.SelectedIndex;
+        _s.BanglaDigits = _bnDigits.Checked;
+        _s.DotTypesDari = _dari.Checked;
+        _s.CustomBanglaWords = Lines(_customBn);
+        _s.SetWordFont = _wordFont.Checked;
+        _s.BanglaUnicodeFont = _uniFont.Text.Trim();
+        _s.BanglaAnsiFont = _ansiFont.Text.Trim();
     }
 
     private static List<string> Lines(TextBox t) =>
         t.Lines.Select(l => l.Trim()).Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
-    private static TabPage HowItWorks(int wordCount)
+    private static TabPage HowItWorks(int wordCount, int banglaWordCount)
     {
         var text = new TextBox
         {
@@ -171,6 +216,17 @@ internal sealed class SettingsForm : Form
                 "     or click a word with the mouse.",
                 "  3. Or just ignore the list and keep typing — it updates or disappears on its own.",
                 "  4. Esc hides the list. Ctrl+Alt+P pauses or resumes Word Predictor.",
+                "",
+                "বাংলা (BANGLISH PHONETIC)",
+                "  • Ctrl+Alt+B switches English ⇄ বাংলা (changeable on the বাংলা tab). The tray icon turns green.",
+                "  • Type Banglish: \"ami tomake bhalobashi\". What you type is shown in the list, not in the app,",
+                "    until you press Space (highlighted word), arrows / Ctrl+1–9 (another word) or Esc (English as typed).",
+                $"  • Words are found by sound in a {banglaWordCount:N0}-word Bangla dictionary, so valo, bhalo and",
+                "    bhaalo all find ভালো. The exact phonetic spelling is always in the list, so any word can be typed.",
+                "  • Avro-style letters: T ট, Th ঠ, D ড, N ণ, Sh ষ, S/sh শ, R ড়, y য়/য-ফলা, w ব-ফলা, ng ং, Ng ঙ,",
+                "    ^ ঁ, : ঃ, rri ঋ, O ও, OI ঐ, OU ঔ, I ঈ, U ঊ, kkh/ksh ক্ষ, gg জ্ঞ, t`` ৎ. ` stops two letters joining.",
+                "  • Ctrl+Alt+U switches the output between Unicode and SutonnyMJ (Bijoy ANSI). With SutonnyMJ,",
+                "    set the document's font to SutonnyMJ to read the text.",
                 "",
                 "HOW IT WORKS",
                 "  • A keyboard hook watches key presses and keeps only the current, unfinished word in memory.",
@@ -190,8 +246,10 @@ internal sealed class SettingsForm : Form
                 "  • Some apps (games, remote desktops, terminals) handle keys their own way; add them to the",
                 "    excluded list on the Privacy tab if the list gets in the way.",
                 "",
-                "Dictionaries: wooorm/dictionaries (Hunspell en, en-GB; MIT AND BSD)",
-                "Frequencies: hermitdave/FrequencyWords (CC-BY-SA-4.0)")
+                "Dictionaries: wooorm/dictionaries (Hunspell en, en-GB; MIT AND BSD),",
+                "  LibreOffice bn_BD Hunspell (GPL-2.0)",
+                "Frequencies: hermitdave/FrequencyWords (en, bn; CC-BY-SA-4.0)",
+                "Bijoy mapping: nanopkg/laravel-bangla-text-converter (MIT), woliul/bangla-converter (Apache-2.0)")
         };
         var page = new TabPage("How it works") { Padding = new Padding(12) };
         page.Controls.Add(text);
@@ -231,9 +289,19 @@ internal sealed class SettingsForm : Form
         c.Items.AddRange(items);
         return c;
     }
+    private static ComboBox EditableCombo(string[] items)
+    {
+        var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Width = 180 };
+        c.Items.AddRange(items);
+        return c;
+    }
     private static NumericUpDown Number(int min, int max) => new() { Minimum = min, Maximum = max, Width = 70 };
     private static TextBox MultiLine() => new() { Multiline = true, ScrollBars = ScrollBars.Vertical, Height = 110, Width = 480, AcceptsReturn = true };
-    private static Label Label(string text) => new() { Text = text, AutoSize = false, Width = 480, Height = 40, Margin = new Padding(3, 8, 3, 3) };
+    private static Label Label(string text) => new()
+    {
+        Text = text, AutoSize = false, Width = 480, Height = text.Length > 200 ? 74 : text.Length > 100 ? 56 : 40,
+        Margin = new Padding(3, 8, 3, 3)
+    };
     private static Control Spacer() => new Panel { Height = 8, Width = 10 };
     private static Button Button(string text, Action onClick)
     {

@@ -13,10 +13,16 @@ internal sealed class SuggestionPopup : Form
 {
     private IReadOnlyList<string> _items = [];
     private int _hover = -1;
+    private int _selected;
+    private string? _caption;
+    private string? _acceptLabel;
     private AppSettings _settings;
     private Font _font = SystemFonts.MessageBoxFont!;
     private Font _strong = SystemFonts.MessageBoxFont!;
     private Font _small = SystemFonts.MessageBoxFont!;
+    private Font _latinFont = SystemFonts.MessageBoxFont!, _latinStrong = SystemFonts.MessageBoxFont!;
+    private Font _banglaFont = SystemFonts.MessageBoxFont!, _banglaStrong = SystemFonts.MessageBoxFont!;
+    private Rectangle _captionRect;
     private readonly List<Rectangle> _itemRects = [];
     private Palette _p = Palette.Light;
     private bool _roundedByDwm;
@@ -70,9 +76,17 @@ internal sealed class SuggestionPopup : Form
         var family = FontFamily.Families.Any(f => f.Name == "Segoe UI Variable Text")
             ? new FontFamily("Segoe UI Variable Text")
             : SystemFonts.MessageBoxFont!.FontFamily;
-        _font = new Font(family, s.FontSize);
-        _strong = new Font(family, s.FontSize, FontStyle.Bold);
+        _latinFont = new Font(family, s.FontSize);
+        _latinStrong = new Font(family, s.FontSize, FontStyle.Bold);
         _small = new Font(family, Math.Max(7f, s.FontSize * 0.72f));
+        // Bangla needs a font with Bengali glyphs: Nirmala UI (Windows 8.1+) or Vrinda (older).
+        var bn = new[] { "Nirmala UI", "Vrinda", "Shonar Bangla" }
+            .FirstOrDefault(n => FontFamily.Families.Any(f => f.Name == n));
+        var bnFamily = bn != null ? new FontFamily(bn) : family;
+        _banglaFont = new Font(bnFamily, s.FontSize + 1.5f);
+        _banglaStrong = new Font(bnFamily, s.FontSize + 1.5f, FontStyle.Bold);
+        _font = _latinFont;
+        _strong = _latinStrong;
         _p = s.Theme switch
         {
             ThemeMode.Dark => Palette.Dark,
@@ -96,17 +110,27 @@ internal sealed class SuggestionPopup : Form
         return key?.GetValue("AppsUseLightTheme") is int v && v == 0;
     }
 
-    private string AcceptLabel => _settings.AcceptKey switch
+    private string AcceptLabel => _acceptLabel ?? _settings.AcceptKey switch
     {
         AcceptKey.Enter => "Enter",
         AcceptKey.Insert => "Ins",
         _ => "Tab"
     };
 
-    public void ShowAt(Rectangle caret, IReadOnlyList<string> items)
+    public int Selected => _selected;
+
+    /// <param name="caption">Optional muted text before the items (the Banglish being typed).</param>
+    /// <param name="acceptLabel">Key shown on the highlighted item's badge; defaults to the accept key.</param>
+    public void ShowAt(Rectangle caret, IReadOnlyList<string> items, string? caption = null, string? acceptLabel = null)
     {
         _items = items;
         _hover = -1;
+        _selected = 0;
+        _caption = string.IsNullOrEmpty(caption) ? null : caption;
+        _acceptLabel = acceptLabel;
+        bool bangla = items.Any(s => s.Any(c => c is >= 'ঀ' and <= '৿'));
+        _font = bangla ? _banglaFont : _latinFont;
+        _strong = bangla ? _banglaStrong : _latinStrong;
         var size = Measure();
         var screen = Screen.FromRectangle(caret).WorkingArea;
         const int gap = 3;
@@ -134,6 +158,17 @@ internal sealed class SuggestionPopup : Form
 
     public bool ContainsScreenPoint(Point p) => IsShown && Bounds.Contains(p);
 
+    /// <summary>Moves the highlight (arrow keys while typing Bangla).</summary>
+    public void SetSelected(int index)
+    {
+        if (_items.Count == 0) return;
+        _selected = (index % _items.Count + _items.Count) % _items.Count;
+        // The badge and number labels change width, so re-measure in place.
+        var size = Measure();
+        SetWindowPos(Handle, HWND_TOPMOST, Left, Top, size.Width, size.Height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        Invalidate();
+    }
+
     // Width of the little "Tab" key badge after the top word.
     private Size KeyCapSize()
     {
@@ -143,9 +178,9 @@ internal sealed class SuggestionPopup : Form
 
     private int ItemWidth(int i)
     {
-        int w = TextRenderer.MeasureText(_items[i], i == 0 ? _strong : _font, Size.Empty, TextFlags).Width + 20;
-        if (!_settings.ShowKeyHints) return w;
-        if (i == 0) return w + KeyCapSize().Width + 6;
+        int w = TextRenderer.MeasureText(_items[i], i == _selected ? _strong : _font, Size.Empty, TextFlags).Width + 20;
+        if (!_settings.ShowKeyHints || AcceptLabel.Length == 0) return w;
+        if (i == _selected) return w + KeyCapSize().Width + 6;
         if (_settings.CtrlNumberSelect) w += TextRenderer.MeasureText("9", _small, Size.Empty, TextFlags).Width + 4;
         return w;
     }
@@ -154,11 +189,14 @@ internal sealed class SuggestionPopup : Form
     {
         _itemRects.Clear();
         const int pad = 3;
-        int rowH = TextRenderer.MeasureText("Ag", _strong, Size.Empty, TextFlags).Height + 10;
+        int rowH = Math.Max(TextRenderer.MeasureText("Ag", _strong, Size.Empty, TextFlags).Height,
+                            TextRenderer.MeasureText("Ag", _latinStrong, Size.Empty, TextFlags).Height) + 10;
+        int captionW = _caption == null ? 0 : TextRenderer.MeasureText(_caption, _latinFont, Size.Empty, TextFlags).Width + 16;
 
         if (_settings.Layout == PopupLayout.Horizontal)
         {
-            int x = pad;
+            _captionRect = new Rectangle(pad, pad, captionW, rowH);
+            int x = pad + captionW;
             for (int i = 0; i < _items.Count; i++)
             {
                 int w = ItemWidth(i);
@@ -169,8 +207,10 @@ internal sealed class SuggestionPopup : Form
         }
 
         int width = Enumerable.Range(0, _items.Count).Select(ItemWidth).DefaultIfEmpty(100).Max() + 12;
-        width = Math.Max(width, 140);
+        width = Math.Max(Math.Max(width, 140), captionW);
         int y = pad;
+        _captionRect = new Rectangle(pad, pad, width, _caption == null ? 0 : rowH - 4);
+        y += _captionRect.Height;
         for (int i = 0; i < _items.Count; i++)
         {
             _itemRects.Add(new Rectangle(pad, y, width, rowH));
@@ -188,10 +228,17 @@ internal sealed class SuggestionPopup : Form
             using (var border = new Pen(_p.Border)) g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
 
         bool horizontal = _settings.Layout == PopupLayout.Horizontal;
+        if (_caption != null)
+        {
+            var cr = _captionRect;
+            TextRenderer.DrawText(g, _caption, _latinFont, new Rectangle(cr.Left + 8, cr.Top, cr.Width - 8, cr.Height), _p.Muted, TextFlags);
+            if (horizontal)
+                using (var sep = new Pen(_p.Border)) g.DrawLine(sep, cr.Right - 1, cr.Top + 5, cr.Right - 1, cr.Bottom - 5);
+        }
         for (int i = 0; i < _itemRects.Count && i < _items.Count; i++)
         {
             var r = _itemRects[i];
-            bool top = i == 0;
+            bool top = i == _selected;
 
             if (top || i == _hover)
             {
@@ -199,14 +246,14 @@ internal sealed class SuggestionPopup : Form
                 using var path = RoundRect(Rectangle.Inflate(r, -1, -1), 4);
                 g.FillPath(fill, path);
             }
-            else if (horizontal && i > 0 && i - 1 != _hover && i - 1 != 0)
+            else if (horizontal && i > 0 && i - 1 != _hover && i - 1 != _selected)
             {
                 using var sep = new Pen(_p.Border);
                 g.DrawLine(sep, r.Left, r.Top + 7, r.Left, r.Bottom - 7);
             }
 
             int x = r.Left + 10;
-            if (!top && _settings.ShowKeyHints && _settings.CtrlNumberSelect)
+            if (!top && _settings.ShowKeyHints && _settings.CtrlNumberSelect && AcceptLabel.Length > 0)
             {
                 var n = (i + 1).ToString();
                 var ns = TextRenderer.MeasureText(n, _small, Size.Empty, TextFlags);
@@ -219,7 +266,7 @@ internal sealed class SuggestionPopup : Form
             TextRenderer.DrawText(g, _items[i], font, new Rectangle(x, r.Top, ws.Width + 2, r.Height), top ? _p.Accent : _p.Text, TextFlags);
             x += ws.Width + 6;
 
-            if (top && _settings.ShowKeyHints)
+            if (top && _settings.ShowKeyHints && AcceptLabel.Length > 0)
             {
                 var cap = KeyCapSize();
                 var capRect = horizontal

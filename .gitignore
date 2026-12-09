@@ -6,3 +6,5 @@ publish/
 tools/sources/
 __pycache__/
 *.zip
+fonts-personal/
+release/

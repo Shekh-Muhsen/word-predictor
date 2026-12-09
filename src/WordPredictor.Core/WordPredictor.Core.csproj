@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Data\words.tsv" LogicalName="WordPredictor.Core.Data.words.tsv" />
+    <EmbeddedResource Include="Data\words-bn.tsv" LogicalName="WordPredictor.Core.Data.words-bn.tsv" />
   </ItemGroup>
 
 </Project>

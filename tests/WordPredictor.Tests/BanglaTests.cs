@@ -69,6 +69,26 @@ public class BanglaTests
     public void Suggestions_include_the_word(string roman, string expected) =>
         Assert.Contains(BijoyConverter.NormalizeNukta(expected), Engine.Value.Suggest(roman, 9));
 
+    // A mistyped, missing or extra letter still finds the word.
+    [Theory]
+    [InlineData("bhaloo", "ভালো")]
+    [InlineData("bnagla", "বাংলা")]
+    [InlineData("bangldesh", "বাংলাদেশ")]
+    [InlineData("tomak", "তোমাকে")]
+    [InlineData("valobasi", "ভালোবাসি")]
+    [InlineData("shundr", "সুন্দর")]
+    [InlineData("porjonot", "পর্যন্ত")]
+    [InlineData("prottasha", "প্রত্যাশা")]
+    [InlineData("prtasa", "প্রত্যাশা")]
+    [InlineData("protasa", "প্রত্যাশা")]
+    [InlineData("pottasa", "প্রত্যাশা")]
+    [InlineData("protasha", "প্রত্যাশা")]
+    [InlineData("chad", "চাঁদ")]
+    [InlineData("cad", "চাঁদ")]
+    [InlineData("chand", "চাঁদ")]
+    public void Misspelt_banglish_still_finds_the_word(string roman, string expected) =>
+        Assert.Contains(BijoyConverter.NormalizeNukta(expected), Engine.Value.Suggest(roman, 9));
+
     [Fact]
     public void Literal_spelling_is_always_offered()
     {

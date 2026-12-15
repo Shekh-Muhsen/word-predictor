@@ -16,13 +16,14 @@ Type a few letters, then press <kbd>Tab</kbd> to take the top word, <kbd>Ctrl</k
 - **Works everywhere you type**: Notepad, Word, Outlook, browsers, chat apps, and so on. The bar follows the text cursor.
 - **US and UK English dictionaries**, about 90,000 words, ranked by how common each word is. US mode hides British spellings (*colour, organise, centre*), UK mode hides American ones, and *Both* shows everything.
 - **Keeps your capitals**: *Hel* → *Hello*, *HEL* → *HELLO*. Names keep theirs (*lon* → *London*).
+- **Forgives typos**: a misspelt word (*helo*, *thier*, *recieve*) still gets suggestions, and the list stays up until you end the word, so you can still pick the word you meant.
 - **Learns from you** (optional): words you pick often move up the list. It can also learn new words you type a lot, such as names or jargon.
 - **Your own word list**: words you add are always suggested first.
 - **Runs in the system tray**: it starts with Windows if you want it to, and you pause or resume it anywhere with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd>.
 - **Private by design**: what you type never leaves your PC, it is never active in password boxes, and you can exclude apps such as your password manager.
 - **Update notifications**: once a day it asks GitHub whether a newer version is out and, if so, shows a notification with a link to the download (turn it off on the General tab, or use *Check for updates* in the tray menu).
 - **Looks native**: Windows 11 rounded corners, light and dark themes, and a horizontal or vertical layout, shown above or below the cursor.
-- **বাংলা: type Banglish, get Bangla**: switch with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd>, type *ami tomake bhalobashi*, and pick from Bangla words found **by sound** in a 400,000-word dictionary (*valo*, *bhalo* and *bhaalo* all find ভালো). Conjuncts join on their own (*bondhu* → বন্ধু, *shikkha* → শিক্ষা). Output is **Unicode** or **SutonnyMJ (Bijoy ANSI)**, switched with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd>.
+- **বাংলা: type Banglish, get Bangla**: switch with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>B</kbd>, type *ami tomake bhalobashi*, and pick from Bangla words found **by sound** in a 400,000-word dictionary (*valo*, *bhalo* and *bhaalo* all find ভালো; typos too: *protasa*, *pottasa* → প্রত্যাশা, *chad*, *chand* → চাঁদ). Conjuncts join on their own (*bondhu* → বন্ধু, *shikkha* → শিক্ষা). Output is **Unicode** or **SutonnyMJ (Bijoy ANSI)**, switched with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd>.
 
 ## বাংলা (Bangla) typing
 

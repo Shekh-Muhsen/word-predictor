@@ -175,10 +175,14 @@ public sealed class BanglaEngine
                 foreach (var loose in BanglaPhonetic.LooseKeys(keyText))
                 {
                     var found = new List<(double Score, int Index, string? Word, bool Exact)>();
-                    Scan(Encoding.ASCII.GetBytes(loose), loose, literal, 1.0, 3000, found);
+                    Scan(Encoding.ASCII.GetBytes(loose), loose, literal, 0.5, 3000, found);
                     scored.AddRange(found.Where(x => x.Exact));
                 }
             }
+            // A letter may have been mistyped, left out or doubled (bhaloo, pottasa, bangldesh):
+            // offer words that sound nearly the same, ranked below the ones that match.
+            if (key.Length >= 3)
+                ScanSimilar(key, max, scored);
         }
 
         scored.Sort((a, b) => b.Score.CompareTo(a.Score));
@@ -216,7 +220,8 @@ public sealed class BanglaEngine
             bool exact = klen == key.Length;
             double s = Score(_freq[i], UsageOf(Word(i))) - penalty;
             s += exact ? 2.5 : -0.12 * (klen - key.Length);
-            if (Word(i).SequenceEqual(literal)) s += 1; // a small nudge: rare typos can equal the literal spelling
+            if (Word(i).SequenceEqual(literal)) s += 0.5; // a small nudge: rare typos can equal the literal spelling
+            if (penalty > 0 && _freq[i] < 2) s -= 1; // a loose key: rare forms (most entries) are mostly noise
             scored.Add((s, i, null, exact));
         }
 
@@ -230,6 +235,34 @@ public sealed class BanglaEngine
             s += exact ? 2.5 : -0.12 * (e.Key.Length - keyText.Length);
             scored.Add((s, -1, e.Word, exact));
         }
+    }
+
+    // Words whose key begins within one edit (two for long keys) of the typed key, ranked below
+    // real matches. Only keys with the same first sound are checked, which keeps this fast.
+    private void ScanSimilar(byte[] key, int max, List<(double Score, int Index, string? Word, bool Exact)> scored)
+    {
+        int maxEdits = key.Length >= 6 ? 2 : 1;
+        int lo = 0, hi = _freq.Length;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) >>> 1;
+            if (Key(mid)[0] < key[0]) lo = mid + 1; else hi = mid;
+        }
+        var found = new List<(double Score, int Index, string? Word, bool Exact)>();
+        for (int i = lo; i < _freq.Length && Key(i)[0] == key[0]; i++)
+        {
+            var k = Key(i);
+            int d = EditDistance.Prefix<byte>(key, k, maxEdits, out int full);
+            if (d == 0 || d > maxEdits) continue; // exact prefixes were scored already
+            // Most of the 400,000 entries are rare forms: those only count as whole-word near matches.
+            if (_freq[i] < 2 && full > 1) continue;
+            // One edit from the whole word ranks 2 below an exact match; a mere start, lower still.
+            double s = Score(_freq[i], UsageOf(Word(i))) + 2.0 - 1.5 * d;
+            if (full > d) s -= 1.5 + 0.12 * Math.Max(0, k.Length - key.Length);
+            found.Add((s, i, null, false));
+        }
+        found.Sort((a, b) => b.Score.CompareTo(a.Score));
+        scored.AddRange(found.Take(max * 3));
     }
 
     private int UsageOf(ReadOnlySpan<char> word)

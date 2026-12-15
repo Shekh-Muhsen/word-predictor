@@ -279,7 +279,16 @@ internal sealed class Predictor : IDisposable
     {
         var roman = _roman;
         if (roman.Length == 0) { HideBangla(); return; }
-        _candidates = _bangla?.Suggest(roman, Math.Clamp(_settings.MaxSuggestions, 1, 9)) ?? [];
+        int max = Math.Clamp(_settings.MaxSuggestions, 1, 9);
+        var list = _bangla?.Suggest(roman, max) ?? [];
+        // Only the literal spelling left (a typo): keep the dictionary words shown for the
+        // previous letters until the word ends, after the literal spelling.
+        if (list.Count <= 1 && _candidatesFor.Length > 0 && roman.StartsWith(_candidatesFor, StringComparison.Ordinal))
+        {
+            var oldLiteral = BanglaPhonetic.Transliterate(_candidatesFor);
+            list = list.Concat(_candidates.Where(w => w != oldLiteral)).Distinct().Take(max).ToList();
+        }
+        _candidates = list;
         _candidatesFor = roman;
         _suggestions = [];
         if (_candidates.Count == 0) { _popup.HidePopup(); return; }
@@ -436,6 +445,10 @@ internal sealed class Predictor : IDisposable
 
         if (_engine == null) return;
         var list = _engine.Suggest(word, Math.Clamp(_settings.MaxSuggestions, 1, 9));
+        // A misspelt word may match nothing: keep the last suggestions until the word ends,
+        // so the intended word can still be picked (it replaces what was typed).
+        if (list.Count == 0)
+            list = _suggestions.Where(w => !w.Equals(word, StringComparison.OrdinalIgnoreCase)).ToList();
         if (list.Count == 0) { _suggestions = []; _popup.HidePopup(); return; }
 
         var fg = _foreground;

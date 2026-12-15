@@ -264,7 +264,8 @@ public static class BanglaPhonetic
     /// <summary>
     /// Looser variants of a roman key, tried when the key itself finds no whole-word match:
     /// an extra "a" typed for the inherent vowel (mohattwo → মহত্ত্ব, swapno → স্বপ্ন), "hm"/"hn"
-    /// typed in spelling order (brahmon → ব্রাহ্মণ), and "n" before k/g for ং (sankhya → সংখ্যা).
+    /// typed in spelling order (brahmon → ব্রাহ্মণ), "n" before k/g for ং (sankhya → সংখ্যা), and "n"
+    /// for chandrabindu (chand → চাঁদ).
     /// </summary>
     public static IEnumerable<string> LooseKeys(string key)
     {
@@ -282,6 +283,13 @@ public static class BanglaPhonetic
                 if (b[i] == 'n' && (i == 0 || b[i - 1] != 'n') && i + 1 < b.Length && b[i + 1] is 'k' or 'g') sb.Append('g');
             }
             bases.Add(sb.ToString().Replace("ngg", "ng"));
+        }
+        // "n" typed for chandrabindu (chand → চাঁদ, kandte → কাঁদতে): drop an n before a consonant.
+        foreach (var b in bases.ToArray())
+        {
+            for (int i = 1; i + 1 < b.Length; i++)
+                if (b[i] == 'n' && b[i - 1] != 'n' && b[i + 1] is not ('g' or 'n' or 'a' or 'i' or 'u' or 'e' or 'h'))
+                    bases.Add(Collapse(new StringBuilder(b.Remove(i, 1))));
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal) { key };

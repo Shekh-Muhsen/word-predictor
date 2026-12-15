@@ -146,12 +146,57 @@ public sealed class WordEngine
             best.Add((Score(e), e));
         }
 
-        return best.OrderByDescending(b => b.Score)
+        var result = best.OrderByDescending(b => b.Score)
                    .ThenBy(b => b.E.Word.Length)
                    .Select(b => ApplyCase(prefix, b.E.Word))
                    .Distinct(StringComparer.Ordinal)
                    .Take(max)
                    .ToList();
+
+        // A typo (helo, thier, recieve) matches few or no words: fill up with near spellings.
+        if (result.Count < max && lowerPrefix.Length >= 3)
+        {
+            foreach (var w in Similar(index, prefix, lowerPrefix, max))
+            {
+                if (result.Count == max) break;
+                if (!result.Contains(w)) result.Add(w);
+            }
+        }
+        return result;
+    }
+
+    // Words whose beginning is one edit (two for long words) away from what was typed, best first.
+    private IEnumerable<string> Similar(Entry[] index, string prefix, string lowerPrefix, int max)
+    {
+        int maxEdits = lowerPrefix.Length >= 7 ? 2 : 1;
+        var found = new List<(double Score, Entry E)>();
+        // Typos rarely hit the first letter; the second covers a swapped first pair (hte → the).
+        foreach (var first in lowerPrefix[..2].Distinct())
+        {
+            var start = first.ToString();
+            int lo = 0, hi = index.Length;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) >>> 1;
+                if (string.CompareOrdinal(index[mid].Lower, start) < 0) lo = mid + 1; else hi = mid;
+            }
+            for (int i = lo; i < index.Length && index[i].Lower[0] == first; i++)
+            {
+                var e = index[i];
+                if (Region == DictionaryRegion.US && e.Region == 'G') continue;
+                if (Region == DictionaryRegion.UK && e.Region == 'U') continue;
+                int d = EditDistance.Prefix<char>(lowerPrefix, e.Lower, maxEdits, out int full);
+                if (d == 0 || d > maxEdits) continue; // exact prefixes are already listed
+                // Whole-word matches (recieve → receive) beat longer words that merely start alike.
+                double s = Score(e) - 2.5 * d + (full <= d ? 1.5 : -0.05 * (e.Lower.Length - lowerPrefix.Length));
+                found.Add((s, e));
+            }
+        }
+        return found.OrderByDescending(f => f.Score)
+                    .Select(f => ApplyCase(prefix, f.E.Word))
+                    .Where(w => !w.Equals(prefix, StringComparison.OrdinalIgnoreCase))
+                    .Distinct(StringComparer.Ordinal)
+                    .Take(max);
     }
 
     private double Score(Entry e)

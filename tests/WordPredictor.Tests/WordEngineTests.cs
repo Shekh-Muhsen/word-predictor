@@ -113,4 +113,24 @@ public class WordEngineTests
         Assert.Equal("because", Real.Suggest("beca", 1)[0]);
         Assert.Equal("people", Real.Suggest("peo", 1)[0]);
     }
+
+    [Theory]
+    [InlineData("helo", "hello")]
+    [InlineData("thier", "their")]
+    [InlineData("recieve", "receive")]
+    [InlineData("becuase", "because")]
+    [InlineData("goverment", "government")]
+    [InlineData("hte", "the")]
+    public void Misspelt_words_still_get_suggestions(string typed, string expected)
+    {
+        Real.Region = DictionaryRegion.US;
+        Assert.Contains(expected, Real.Suggest(typed, 5));
+    }
+
+    [Fact]
+    public void Misspelt_suggestion_replaces_the_typed_letters()
+    {
+        var c = WordEngine.Complete("thier", "their");
+        Assert.Equal(new Completion(5, "their", "their"), c);
+    }
 }
